@@ -23,7 +23,7 @@ export default function HomePage() {
               A 45 minute morning dance class in Manly for adults and teens (12+ years old), designed to boost your energy and confidence.
             </p>
             <p className="font-body text-base text-black/60 mb-8 leading-relaxed">
-              Set to Afro, Latin, R&B and pop beats — easy to follow, broken down before the music starts.
+              Set to Afro, Reggaeton and pop beats. Easy to follow, broken down before the music starts.
             </p>
             <div className="flex flex-wrap gap-4">
               <Link href="/classes" className="btn-secondary">View Classes</Link>
