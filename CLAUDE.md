@@ -351,6 +351,10 @@ Two gaps found the same day the rate-limit bug (below) was: there was no way to 
 
 `broadcast-email` sent the whole recipient list back to back with no pacing — Resend caps at 10 requests/second, so anything over ~10 recipients came back mostly as "Too many requests" failures instead of actually sending. Fixed on `main`, `byla`, `demo`, and Manea: a 150ms delay between each send plus a single retry with a longer backoff for anything still rate limited. `template` not checked — same fix needed if/when its Marketing section gets the modern Merch/Discounts/broadcast layout (see its checklist).
 
+## Members list search (3 Dec)
+
+The Dashboard's Members tab rendered `allStudents.map(...)` with no filtering at all — fine with a handful of members, unusable once a client has dozens (BYLA's case: Majo has enough members that scrolling to find one by eye was the complaint). Added a search input above the list (`memberListSearch` state, new — not the same as the pre-existing `memberSearch` used by the Review Requests recipient picker, which is a separate, unrelated piece of UI state) that filters the already-loaded `allStudents` array client-side by name, email, or phone (case-insensitive substring match), with a "No members match ..." empty state when nothing matches. No new API route or migration — pure client-side filter over data already being fetched. Shipped on `main`, `byla`, and `demo` in the same session. **Not yet ported to Manea or `template`.**
+
 ## Member Profile page (30 Oct)
 
 Clicking a member on the instructor Dashboard's Members tab now opens a dedicated page (`/instructor/members/[id]`) instead of a pop-up card — built after the user compared China's current-pass view ("she used one of her pass, the intro pass, doesn't make any sense") to a mock-up and asked for something richer. Replaces `MemberDetailModal.tsx` (deleted, no longer referenced anywhere once ported).
@@ -386,6 +390,7 @@ State as of 29 Aug. Cross-reference the detailed sections above for how each pie
 - [x] Member Profile page (`/instructor/members/[id]`) — ported 30 Oct, see "Member Profile page" above. BYLA already had `passes.source`/`amount_paid_cents` natively (unlike THE A.M, which was missing them until this session), so no schema-drift fix needed there. The `assign-pass` complimentary-$0 bug existed here too and was fixed. **Still outstanding — this session has no Supabase access to BYLA's project (different org):** (1) run `supabase/add-member-profile-page.sql` against BYLA's real project — the page works without it, only the Notes tab needs it; (2) backfill any complimentary passes with a nonzero `amount_paid_cents` to 0, the same way THE A.M's were.
 - [x] Message a Segment: Push Notification + Send History, and the Resend rate-limit fix — ported 26 Nov, see "Message a Segment: Push Notification + Send History" and the rate-limit bug fix above. **Still outstanding — no Supabase access to BYLA's project:** run `supabase/add-broadcast-log.sql` against BYLA's real project — Send History errors until it's run (the Push Notification send itself still works, it just can't log).
 - [x] Extend Pass capability on the Member Profile page — ported 3 Dec, see "Extend Pass" under "Member Profile page" above. No migration needed (reuses the existing `passes.expires_at` column), so this one works immediately once deployed — no outstanding DB step.
+- [x] Members list search — ported 3 Dec, see "Members list search" above. No migration needed, works immediately once deployed.
 
 ### Manea
 - [x] `is_admin` tier — migration run, Manea (the owner) is admin.
@@ -407,6 +412,7 @@ State as of 29 Aug. Cross-reference the detailed sections above for how each pie
 - [ ] Birthday card redesign in Marketing > Birthdays — depends on the Marketing section existing first.
 - Push notification infra already exists (`push_subscriptions`, `push-admin.ts`) — reminders' push half can use it directly once built, no new infra needed there.
 - [x] Message a Segment: Push Notification + Send History, and the Resend rate-limit fix — ported 26 Nov, see "Message a Segment: Push Notification + Send History" and the rate-limit bug fix above. Migration run against Manea's real Supabase project, fully working.
+- [ ] Members list search — not yet ported here (separate repo, not attached this session), see "Members list search" above. No migration needed, so this is a pure code port whenever Manea's repo is next touched.
 
 ### `template` (lower priority — not a live client)
 - [ ] Marketing section still has the old 4-tab layout — Merch/Discounts/Reviews-carousel move not ported.
@@ -431,6 +437,7 @@ State as of 29 Aug. Cross-reference the detailed sections above for how each pie
 - Merch image upload (photo library instead of URL) already existed here (inline in `instructor/page.tsx`, not yet in its own panel before this) — carried straight into `MerchPanel.tsx` during the move, nothing new to port.
 - [x] Member Profile page (`/instructor/members/[id]`) — ported 30 Oct, see "Member Profile page" above. `passes.source`/`amount_paid_cents` already existed via `add-pass-payment-tracking.sql`, so only the new `member_notes` table was needed. No `is_admin` here, so nothing on the new page is gated. No "Delete pass" button on `demo`'s version since `demo`'s instructor side never had a delete-pass route at all; photo upload uses `demo`'s own plain upload-without-crop pattern (no `AvatarCropper` component on this branch). **Still outstanding — this session has no Supabase access to `demo`'s real project:** run `supabase/add-member-profile-page.sql` against it (the page works without it, only the Notes tab needs it). Note: `demo`'s own `CLAUDE.md` is a short, separate file with no per-client tracker — this checklist only lives on `main`, so update it here when porting to `demo` in future, not there.
 - [x] Message a Segment: Send History, and the Resend rate-limit fix — ported 26 Nov, see "Message a Segment: Push Notification + Send History" and the rate-limit bug fix above. `demo` has no push notification infra, so it only got the Send History half (email broadcasts only) — no Push Notification section here, matching the same push-infra gap noted elsewhere in this file. **Still outstanding — no Supabase access to `demo`'s real project:** run `supabase/add-broadcast-log.sql` against it (Send History errors until it's run, the actual email send still works without it).
+- [x] Members list search — ported 3 Dec, see "Members list search" above. No migration needed, works immediately once deployed.
 
 ### Shared, whichever client you're doing
 - Give each client's cron jobs (all four reminder types) their own `CRON_SECRET`, set in that client's own Netlify env vars — never reuse THE A.M's.
