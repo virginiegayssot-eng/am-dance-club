@@ -200,6 +200,7 @@ export default function InstructorPage() {
   const [selectedReviewIds, setSelectedReviewIds] = useState<Set<string>>(new Set());
   const [reviewPreviewHtml, setReviewPreviewHtml] = useState("");
   const [memberSearch, setMemberSearch] = useState("");
+  const [memberListSearch, setMemberListSearch] = useState("");
 
   useEffect(() => { loadData(); }, []);
   useEffect(() => {
@@ -1779,14 +1780,34 @@ export default function InstructorPage() {
                 </button>
               </div>
             </div>
+            {allStudents.length > 0 && (
+              <input
+                type="text"
+                className="input mb-5"
+                placeholder="Search members by name, email or phone…"
+                value={memberListSearch}
+                onChange={e => setMemberListSearch(e.target.value)}
+              />
+            )}
             {allStudents.length === 0 ? (
               <div className="card p-10 text-center">
                 <p className="font-body text-gray-400 mb-4">No members yet.</p>
                 <button onClick={() => setShowAddStudentForm(true)} className="btn-primary">Invite Member</button>
               </div>
-            ) : (
+            ) : (() => {
+              const q = memberListSearch.trim().toLowerCase();
+              const filteredStudents = !q ? allStudents : allStudents.filter(s =>
+                (s.full_name ?? "").toLowerCase().includes(q) ||
+                s.email.toLowerCase().includes(q) ||
+                (s.phone ?? "").toLowerCase().includes(q)
+              );
+              return filteredStudents.length === 0 ? (
+                <div className="card p-10 text-center">
+                  <p className="font-body text-gray-400">No members match &quot;{memberListSearch}&quot;.</p>
+                </div>
+              ) : (
               <div className="card divide-y divide-gray-50 overflow-hidden">
-                {allStudents.map((s) => (
+                {filteredStudents.map((s) => (
                   <div key={s.id} className="px-5 py-4 flex items-start justify-between gap-3 hover:bg-gray-50 transition-colors">
                     <div className="min-w-0 flex items-start gap-3 cursor-pointer" onClick={() => router.push(`/instructor/members/${s.id}`)}>
                       <div className="w-10 h-10 rounded-full bg-[#e2d0fb]/50 flex items-center justify-center text-sm font-heading overflow-hidden shrink-0">
@@ -1833,7 +1854,8 @@ export default function InstructorPage() {
                   </div>
                 ))}
               </div>
-            )}
+              );
+            })()}
           </div>
         )}
 
