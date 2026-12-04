@@ -133,6 +133,23 @@ Also fixed along the way: `assign-pass` recorded a complimentary pass at full pr
 
 Both need someone with access to BYLA's actual Supabase project (it's in the "VIA" org, not reachable from this session).
 
+## Extend Pass (3 Dec)
+
+Ported from THE A.M. On the Member Profile page, any pass with an expiry gets an "Extend" button that opens a modal with +1 week / +1 month / +3 months quick-extend shortcuts plus an exact-date picker, calling `/api/instructor/extend-pass` (instructor-only, converts the picked date to end-of-day Sydney time so the pass doesn't expire hours early). Lets Majo fix or extend a member's pass expiry herself, directly in the app, without needing a database change run for her. No migration needed — it only updates the existing `passes.expires_at` column.
+
+## Members list search (3 Dec)
+
+Ported from THE A.M. The Dashboard's Members tab used to render every member with no way to filter the list — fine with a handful, unusable once there are enough that scrolling to find one by eye becomes the actual complaint (Majo's case). A search box above the list now filters by name, email, or phone (case-insensitive), with a "No members match ..." message when nothing matches. Pure client-side filter over data already being fetched — no new API route or migration.
+
+## Reports > Class Breakdown tab (4 Dec)
+
+New tab on Reports, separate from Revenue: for any past class (or today's, once it's happened), expand it to see every attendee, how they paid, and the amount — a specific pass name, "Casual", or "Comp" for a free/complimentary spot. Built because Majo wanted to see a class's full revenue picture including pass-holders, which the Revenue tab's own numbers never have (a pass is paid for once, upfront, not per class it's used for).
+
+- **Deliberately its own tab, not inside Revenue.** The Revenue tab's own "Revenue by Class" number is real charges only (casual/Stripe) and must never change or sit next to a second number — that was tried first and rejected for exactly that reason. Nothing on Class Breakdown feeds into or is labeled as revenue anywhere.
+- **The dollar amount for a pass visit is an estimate, not a real charge**: the pass's own `amount_paid_cents` (or its `pass_types.price_cents` catalog price if the pass itself has none recorded) divided evenly across its `classes_total`. BYLA's real prices: Casual $26, 5-Class Pack $120 ÷ 5 = $24/class, 10-Class Pack $220 ÷ 10 = $22/class (no Double Pass product here). A $0 comp pass attributes $0 and shows as "Comp".
+- **Bug fixed the same day it shipped**: the tab reused the Attendance tab's "classes strictly before today" filter, which hides a class dated today until midnight — on THE A.M this hid the entire month of December, since today was that month's first class. Class Breakdown now uses its own "up to and including today" filter so a class shows as soon as it's happened; Attendance's own filter is untouched.
+- The Reports tab bar here had no `overflow-x-auto` wrapper at all (see "Wide flex rows on mobile" above) — harmless with 3 short tab labels, but risked overflowing on mobile once the longer "Class Breakdown" label was added. Fixed the wrapper while adding the tab.
+
 ## Automatic reminders feature
 
 Built first on THE A.M (`main`): booking reminders (email + push, ~12h before a confirmed class, to registered students only) and win-back emails (members inactive 3+ weeks), both behind a Supabase `pg_cron` schedule hitting `/api/reminders/booking` and `/api/reminders/winback`, both gated by a `CRON_SECRET` header check, and a `reminder_settings` singleton row toggleable per-type from Reports > Settings (admin-only, so needs the `is_admin` column above first). Not yet on BYLA or Manea — planned next. When porting:
