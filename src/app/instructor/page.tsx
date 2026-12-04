@@ -690,6 +690,23 @@ export default function InstructorPage() {
     });
   }
 
+  function reopenClass(cls: ClassWithCount) {
+    setConfirmDialog({
+      message: `Reopen "${cls.title}"? It'll show up as bookable again on the Classes page. Members who were cancelled and refunded when you cancelled it won't be automatically rebooked — they'll need to book again if they still want to come.`,
+      confirmLabel: "Reopen Class",
+      action: async () => {
+        const res = await fetch("/api/instructor/reopen-class", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ classId: cls.id }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) { setActionError(data.error ?? "Failed to reopen class"); return; }
+        loadData();
+      },
+    });
+  }
+
   function deleteClass(cls: ClassWithCount) {
     const warning = cls.registered_count > 0
       ? `"${cls.title}" has ${cls.registered_count} member${cls.registered_count !== 1 ? "s" : ""} registered. Deleting it will permanently remove those registrations and any attendance records for this class. This cannot be undone. Delete anyway?`
@@ -1518,7 +1535,7 @@ export default function InstructorPage() {
                       <p className="font-body text-sm text-gray-400 text-center py-6">No class on this date.</p>
                     )}
                     {(pastDateSearch ? searchedPastClasses : pastClasses.slice(0, pastClassesLimit)).map((cls) => (
-                      <ClassRow key={cls.id} cls={cls} instructors={instructors} onAttendance={() => loadStudents(cls)} onCancel={() => cancelClass(cls)} onDelete={() => deleteClass(cls)} onAssignInstructor={() => openAssignInstructor(cls)} onEdit={() => openEditClass(cls)} onDuplicate={() => openDuplicateClass(cls)} canDelete={isAdmin || cls.instructor_id === profile?.id || cls.instructor_id_2 === profile?.id} past />
+                      <ClassRow key={cls.id} cls={cls} instructors={instructors} onAttendance={() => loadStudents(cls)} onCancel={() => cancelClass(cls)} onDelete={() => deleteClass(cls)} onAssignInstructor={() => openAssignInstructor(cls)} onEdit={() => openEditClass(cls)} onDuplicate={() => openDuplicateClass(cls)} onReopen={cls.is_cancelled && cls.class_date >= today ? () => reopenClass(cls) : undefined} canDelete={isAdmin || cls.instructor_id === profile?.id || cls.instructor_id_2 === profile?.id} past />
                     ))}
                     {!pastDateSearch && pastClasses.length > pastClassesLimit && (
                       <button
@@ -3283,7 +3300,7 @@ export default function InstructorPage() {
   );
 }
 
-function ClassRow({ cls, instructors, onAttendance, onCancel, onDelete, onBookForMember, onAssignInstructor, onEdit, onDuplicate, canDelete, past, isToday }: {
+function ClassRow({ cls, instructors, onAttendance, onCancel, onDelete, onBookForMember, onAssignInstructor, onEdit, onDuplicate, onReopen, canDelete, past, isToday }: {
   cls: ClassWithCount;
   instructors: Profile[];
   onAttendance: () => void;
@@ -3293,6 +3310,7 @@ function ClassRow({ cls, instructors, onAttendance, onCancel, onDelete, onBookFo
   onAssignInstructor: () => void;
   onEdit: () => void;
   onDuplicate: () => void;
+  onReopen?: () => void;
   canDelete: boolean;
   past?: boolean;
   isToday?: boolean;
@@ -3355,6 +3373,11 @@ function ClassRow({ cls, instructors, onAttendance, onCancel, onDelete, onBookFo
           {!cls.is_cancelled && !past && (
             <button onClick={onCancel} className="font-body text-xs text-red-400 hover:text-red-600 underline">
               Cancel
+            </button>
+          )}
+          {cls.is_cancelled && onReopen && (
+            <button onClick={onReopen} className="font-body text-xs text-green-600 hover:text-green-700 underline">
+              Reopen
             </button>
           )}
           {canDelete && (
