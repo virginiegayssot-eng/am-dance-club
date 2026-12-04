@@ -82,7 +82,7 @@ export default function ReportsPage() {
   const router = useRouter();
   const supabase = createClient();
 
-  const [activeTab, setActiveTab] = useState<"revenue" | "attendance" | "students" | "birthdays">("revenue");
+  const [activeTab, setActiveTab] = useState<"revenue" | "attendance" | "classBreakdown" | "students" | "birthdays">("revenue");
   const [students, setStudents] = useState<StudentReport[]>([]);
   const [classes, setClasses] = useState<ClassReport[]>([]);
   const [revenue, setRevenue] = useState<RevenueRow[]>([]);
@@ -362,10 +362,12 @@ export default function ReportsPage() {
   // revenue report.
   const classesInPeriod = classes.filter(c => new Date(c.class_date) >= periodStart && c.class_date < todayLocal());
   const classesByMonth = groupByMonth(classesInPeriod, c => c.class_date);
+  const classBreakdownByMonth = groupByMonth(pastClasses, c => c.class_date);
 
   const tabs = [
     { key: "revenue", label: "Revenue" },
     { key: "attendance", label: "Attendance" },
+    { key: "classBreakdown", label: "Class Breakdown" },
     { key: "students", label: "Members" },
     { key: "birthdays", label: "Birthdays" },
   ] as const;
@@ -568,57 +570,21 @@ export default function ReportsPage() {
                   >
                     {sortedItems.map(c => {
                       const pct = c.capacity > 0 ? Math.min(100, (c.registered / c.capacity) * 100) : 0;
-                      const isOpen = openClassId === c.id;
-                      const estimatedTotal = c.attendees.reduce((s, a) => s + a.amount, 0);
                       return (
-                        <div key={c.id}>
-                          <button
-                            onClick={() => setOpenClassId(isOpen ? null : c.id)}
-                            className="w-full appearance-none border-0 bg-transparent px-5 py-3.5 flex items-center justify-between gap-3 hover:bg-gray-50/50 transition-colors text-left"
-                          >
-                            <div className="min-w-0">
-                              <p className="font-medium text-sm font-body truncate">{c.title}</p>
-                              <p className="text-xs text-gray-400 font-body">
-                                {new Date(c.class_date + "T00:00:00").toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short" })}
-                              </p>
-                              <div className="mt-1.5 flex items-center gap-2">
-                                <div className="w-16 h-1.5 rounded-full bg-gray-100 overflow-hidden shrink-0">
-                                  <div className="h-full bg-[#2041d8] rounded-full" style={{ width: `${pct}%` }} />
-                                </div>
-                                <span className="text-xs text-gray-400 font-body whitespace-nowrap">{c.registered}/{c.capacity} booked</span>
+                        <div key={c.id} className="px-5 py-3.5 flex items-center justify-between gap-3 hover:bg-gray-50/50 transition-colors">
+                          <div className="min-w-0">
+                            <p className="font-medium text-sm font-body truncate">{c.title}</p>
+                            <p className="text-xs text-gray-400 font-body">
+                              {new Date(c.class_date + "T00:00:00").toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short" })}
+                            </p>
+                            <div className="mt-1.5 flex items-center gap-2">
+                              <div className="w-16 h-1.5 rounded-full bg-gray-100 overflow-hidden shrink-0">
+                                <div className="h-full bg-[#2041d8] rounded-full" style={{ width: `${pct}%` }} />
                               </div>
+                              <span className="text-xs text-gray-400 font-body whitespace-nowrap">{c.registered}/{c.capacity} booked</span>
                             </div>
-                            <div className="flex items-center gap-2 shrink-0">
-                              <p className="font-heading text-sm">{formatPrice(c.revenue)}</p>
-                              <ChevronRight className={`w-3.5 h-3.5 text-gray-400 transition-transform ${isOpen ? "rotate-90" : ""}`} strokeWidth={2} />
-                            </div>
-                          </button>
-
-                          {isOpen && (
-                            <div className="bg-gray-50/70 px-5 pb-4 pt-1">
-                              {c.attendees.length === 0 ? (
-                                <p className="font-body text-xs text-gray-400 py-3">No bookings for this class.</p>
-                              ) : (
-                                <div className="flex flex-col gap-1">
-                                  {c.attendees.map((a, i) => (
-                                    <div key={a.student_id + i} className="flex items-center justify-between gap-3 py-1.5">
-                                      <p className="font-body text-xs truncate">
-                                        {a.name}{a.guestCount > 0 ? ` +${a.guestCount} guest` : ""}
-                                      </p>
-                                      <div className="flex items-center gap-3 shrink-0">
-                                        <span className={`font-body text-[11px] px-2.5 py-0.5 rounded-full whitespace-nowrap ${methodBadgeClass(a.method)}`}>{a.method}</span>
-                                        <span className="font-body text-xs font-semibold w-16 text-right">{formatPrice(a.amount)}</span>
-                                      </div>
-                                    </div>
-                                  ))}
-                                </div>
-                              )}
-                              <div className="flex items-center justify-between gap-3 mt-2 pt-2 border-t border-gray-200">
-                                <p className="font-body text-xs font-semibold">Est. class revenue (incl. pass visits)</p>
-                                <p className="font-heading text-sm">{formatPrice(estimatedTotal)}</p>
-                              </div>
-                            </div>
-                          )}
+                          </div>
+                          <p className="font-heading text-sm shrink-0">{formatPrice(c.revenue)}</p>
                         </div>
                       );
                     })}
@@ -678,6 +644,82 @@ export default function ReportsPage() {
               </table>
               </div>
             </div>
+          </div>
+        )}
+
+        {/* CLASS BREAKDOWN TAB — who attended each class and how they paid.
+            Deliberately separate from the Revenue tab: those numbers are
+            real charges only (casual/double/Stripe) and must never move;
+            this tab's per-person amount includes an estimate for
+            pass-funded visits (the pack's price divided across its
+            classes_total), which is a different, non-authoritative number
+            that doesn't belong next to — or counted into — real revenue. */}
+        {activeTab === "classBreakdown" && (
+          <div>
+            {classBreakdownByMonth.length === 0 ? (
+              <div className="card p-10 text-center">
+                <p className="font-body text-sm text-gray-400">No classes yet.</p>
+              </div>
+            ) : (
+              classBreakdownByMonth.map((group, i) => {
+                const sortedItems = group.items.slice().sort((a, b) => b.class_date.localeCompare(a.class_date));
+                return (
+                  <MonthGroup
+                    key={group.key}
+                    label={group.label}
+                    subtitle={`${group.items.length} ${group.items.length === 1 ? "class" : "classes"}`}
+                    defaultOpen={i === 0}
+                  >
+                    {sortedItems.map(c => {
+                      const isOpen = openClassId === c.id;
+                      const total = c.attendees.reduce((s, a) => s + a.amount, 0);
+                      return (
+                        <div key={c.id}>
+                          <button
+                            onClick={() => setOpenClassId(isOpen ? null : c.id)}
+                            className="w-full appearance-none border-0 bg-transparent px-5 py-3.5 flex items-center justify-between gap-3 hover:bg-gray-50/50 transition-colors text-left"
+                          >
+                            <div className="min-w-0">
+                              <p className="font-medium text-sm font-body truncate">{c.title}</p>
+                              <p className="text-xs text-gray-400 font-body">
+                                {new Date(c.class_date + "T00:00:00").toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short" })} · {c.attendees.length} {c.attendees.length === 1 ? "booking" : "bookings"}
+                              </p>
+                            </div>
+                            <ChevronRight className={`w-3.5 h-3.5 text-gray-400 transition-transform shrink-0 ${isOpen ? "rotate-90" : ""}`} strokeWidth={2} />
+                          </button>
+
+                          {isOpen && (
+                            <div className="bg-gray-50/70 px-5 pb-4 pt-1">
+                              {c.attendees.length === 0 ? (
+                                <p className="font-body text-xs text-gray-400 py-3">No bookings for this class.</p>
+                              ) : (
+                                <div className="flex flex-col gap-1">
+                                  {c.attendees.map((a, i) => (
+                                    <div key={a.student_id + i} className="flex items-center justify-between gap-3 py-1.5">
+                                      <p className="font-body text-xs truncate">
+                                        {a.name}{a.guestCount > 0 ? ` +${a.guestCount} guest` : ""}
+                                      </p>
+                                      <div className="flex items-center gap-3 shrink-0">
+                                        <span className={`font-body text-[11px] px-2.5 py-0.5 rounded-full whitespace-nowrap ${methodBadgeClass(a.method)}`}>{a.method}</span>
+                                        <span className="font-body text-xs font-semibold w-16 text-right">{formatPrice(a.amount)}</span>
+                                      </div>
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+                              <div className="flex items-center justify-between gap-3 mt-2 pt-2 border-t border-gray-200">
+                                <p className="font-body text-xs font-semibold">Total</p>
+                                <p className="font-heading text-sm">{formatPrice(total)}</p>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </MonthGroup>
+                );
+              })
+            )}
           </div>
         )}
 
