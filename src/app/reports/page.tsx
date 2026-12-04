@@ -636,7 +636,12 @@ export default function ReportsPage() {
                   {pastClasses.slice().reverse().map(c => {
                     const rate = c.registered > 0 ? Math.round((c.attended / c.registered) * 100) : 0;
                     return (
-                      <tr key={c.id} className="hover:bg-gray-50/50">
+                      <tr
+                        key={c.id}
+                        onClick={() => router.push(`/instructor?tab=attendance&classId=${c.id}`)}
+                        className="hover:bg-gray-50/50 cursor-pointer"
+                        title="Open this class's attendance in the Dashboard"
+                      >
                         <td className="px-5 py-3 text-gray-500">
                           {new Date(c.class_date + "T00:00:00").toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" })}
                         </td>
