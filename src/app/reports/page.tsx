@@ -134,6 +134,12 @@ export default function ReportsPage() {
       .order("created_at", { ascending: false });
     setPassesSold(allPasses ?? []);
 
+    // Walk-ins — a separate table from registrations entirely (someone who
+    // showed up without booking ahead). Class Breakdown previously only
+    // ever built its attendee list from registrations, so a class with
+    // walk-ins silently undercounted both its headcount and its total.
+    const { data: walkIns } = await supabase.from("walk_ins").select("*");
+
     // Classes
     const { data: classData } = await supabase
       .from("classes").select("*").order("class_date", { ascending: true });
@@ -204,6 +210,28 @@ export default function ReportsPage() {
       return { method: r.payment_type ?? "—", amount: r.amount_paid_cents ?? 0 };
     }
 
+    const passById = new Map((allPasses ?? []).map(p => [p.id, p]));
+
+    // A walk-in has no amount/price column of its own — unlike a
+    // registration, nothing was stored at the moment they were added, so
+    // the dollar value has to be inferred from how they paid: a pass-based
+    // walk-in attributes like any other pass visit (no guest concept for
+    // walk-ins, so no credits-used multiplier); complimentary is $0/"Comp";
+    // anything else is a casual, paid-on-the-spot visit at the class's own
+    // listed price.
+    function attributeWalkIn(w: any, classPriceCents: number): { method: string; amount: number } {
+      if (w.payment_type === "pass") {
+        const p = passById.get(w.pass_id);
+        if (!p) return { method: "Pass", amount: 0 };
+        const totalPaid = p.amount_paid_cents ?? p.pass_types?.price_cents ?? 0;
+        const classesTotal = p.classes_total || p.pass_types?.classes_included || 1;
+        const label = totalPaid === 0 ? "Comp" : (p.pass_types?.name ?? "Pass");
+        return { method: label, amount: Math.round(totalPaid / classesTotal) };
+      }
+      if (w.payment_type === "complimentary") return { method: "Comp", amount: 0 };
+      return { method: "Casual", amount: classPriceCents };
+    }
+
     // Build class reports
     // Headcount includes +guest bookings (a confirmed registration can cover
     // 2 people), matching the same formula the instructor Dashboard already
@@ -213,6 +241,7 @@ export default function ReportsPage() {
     const classRows: ClassReport[] = (classData ?? []).map(c => {
       const classRegs = (regs ?? []).filter(r => r.class_id === c.id);
       const classAtt = (att ?? []).filter(a => a.class_id === c.id && a.attended);
+      const classWalkIns = (walkIns ?? []).filter(w => w.class_id === c.id);
       const registered = classRegs.reduce((s, r) => s + 1 + (r.guest_count ?? 0), 0);
       const attended = classAtt.reduce((s, a) => {
         const reg = classRegs.find(r => r.student_id === a.student_id);
@@ -229,20 +258,34 @@ export default function ReportsPage() {
           guestCount: r.guest_count ?? 0,
         };
       });
+      // A walk-in has no registration row at all, so it's a completely
+      // separate source feeding into the same attendee list — not a
+      // guest-count adjustment on an existing one. They're always counted
+      // as attended by definition (same as the Dashboard's own roll math).
+      const walkInAttendees: ClassAttendee[] = classWalkIns.map(w => {
+        const { method, amount } = attributeWalkIn(w, c.price_cents ?? 0);
+        return {
+          student_id: `walkin-${w.id}`,
+          name: `${w.name} (Walk-in)`,
+          method,
+          amount,
+          guestCount: 0,
+        };
+      });
       return {
         id: c.id,
         title: c.title,
         class_date: c.class_date,
         capacity: c.capacity,
-        registered,
-        attended,
+        registered: registered + classWalkIns.length,
+        attended: attended + classWalkIns.length,
         // Unchanged from before: only counts real charges recorded at
         // booking time (casual/double/Stripe), same as every other number
         // on this tab — pass-funded visits were never in this figure and
         // still aren't. `attendees` below is the new, separately-labeled
         // breakdown that does attribute an estimated value to those too.
         revenue: classRegs.reduce((s, r) => s + (r.amount_paid_cents ?? 0), 0),
-        attendees,
+        attendees: [...attendees, ...walkInAttendees],
       };
     });
     setClasses(classRows);
