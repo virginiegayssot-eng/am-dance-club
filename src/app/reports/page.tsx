@@ -32,6 +32,12 @@ function MonthGroup({ label, subtitle, defaultOpen, children }: { label: string;
   );
 }
 
+function methodBadgeClass(method: string) {
+  if (method === "Comp") return "bg-green-100 text-green-700";
+  if (method === "Casual" || method === "Double Pass") return "bg-gray-100 text-gray-700";
+  return "bg-[#a3bdfe]/30 text-[#2041d8]";
+}
+
 type StudentReport = {
   id: string;
   full_name: string | null;
@@ -46,6 +52,14 @@ type StudentReport = {
   last_class: string | null;
 };
 
+type ClassAttendee = {
+  student_id: string;
+  name: string;
+  method: string;
+  amount: number;
+  guestCount: number;
+};
+
 type ClassReport = {
   id: string;
   title: string;
@@ -54,6 +68,7 @@ type ClassReport = {
   registered: number;
   attended: number;
   revenue: number;
+  attendees: ClassAttendee[];
 };
 
 type RevenueRow = {
@@ -74,6 +89,7 @@ export default function ReportsPage() {
   const [passesSold, setPassesSold] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [period, setPeriod] = useState<"3m" | "6m" | "12m">("3m");
+  const [openClassId, setOpenClassId] = useState<string | null>(null);
 
   useEffect(() => {
     checkAuth();
@@ -96,10 +112,12 @@ export default function ReportsPage() {
     const { data: profiles } = await supabase
       .from("profiles").select("*").eq("role", "student").order("full_name");
 
-    // Registrations
+    // Registrations — also pulls each registration's pass (when
+    // payment_type is "pass") so Revenue by Class can attribute a dollar
+    // amount to pass-funded visits, not just casual/double/Stripe ones.
     const { data: regs } = await supabase
       .from("registrations")
-      .select("*, classes(class_date, title)")
+      .select("*, classes(class_date, title), passes(amount_paid_cents, classes_total, pass_types(name, price_cents, classes_included))")
       .eq("status", "confirmed");
 
     // Attendance
@@ -150,6 +168,34 @@ export default function ReportsPage() {
     });
     setStudents(studentRows);
 
+    const profileById = new Map((profiles ?? []).map(p => [p.id, p]));
+
+    // A pass-funded registration never has its own amount_paid_cents (the
+    // member already paid when they bought the pack, not at booking time),
+    // so there's no real per-visit charge to point to. We attribute an
+    // estimated value instead: the pass's own amount_paid_cents (falling
+    // back to its pass_type's catalog price, same fallback the Member
+    // Profile page's lifetime-value stat already uses) divided evenly
+    // across the pass's classes_total. A $0 complimentary pass correctly
+    // attributes $0.
+    function attributeRegistration(r: any): { method: string; amount: number } {
+      if (r.payment_type === "casual") return { method: "Casual", amount: r.amount_paid_cents ?? 0 };
+      if (r.payment_type === "double") return { method: "Double Pass", amount: r.amount_paid_cents ?? 0 };
+      if (r.payment_type === "complimentary") return { method: "Comp", amount: 0 };
+      if (r.payment_type === "pass") {
+        const p = r.passes;
+        if (!p) return { method: "Pass", amount: 0 };
+        const totalPaid = p.amount_paid_cents ?? p.pass_types?.price_cents ?? 0;
+        const classesTotal = p.classes_total || p.pass_types?.classes_included || 1;
+        // A comp-sourced or $0 (e.g. birthday) pass: label it "Comp" rather
+        // than its full catalog name (the birthday pass_type's name is a
+        // long emoji string, not a compact badge label) — same $0 either way.
+        const label = totalPaid === 0 ? "Comp" : (p.pass_types?.name ?? "Pass");
+        return { method: label, amount: Math.round(totalPaid / classesTotal) };
+      }
+      return { method: r.payment_type ?? "—", amount: r.amount_paid_cents ?? 0 };
+    }
+
     // Build class reports
     // Headcount includes +guest bookings (a confirmed registration can cover
     // 2 people), matching the same formula the instructor Dashboard already
@@ -164,6 +210,17 @@ export default function ReportsPage() {
         const reg = classRegs.find(r => r.student_id === a.student_id);
         return s + 1 + (reg?.guest_count ?? 0);
       }, 0);
+      const attendees: ClassAttendee[] = classRegs.map(r => {
+        const { method, amount } = attributeRegistration(r);
+        const student = profileById.get(r.student_id);
+        return {
+          student_id: r.student_id,
+          name: student?.full_name ?? student?.email ?? "—",
+          method,
+          amount,
+          guestCount: r.guest_count ?? 0,
+        };
+      });
       return {
         id: c.id,
         title: c.title,
@@ -171,7 +228,13 @@ export default function ReportsPage() {
         capacity: c.capacity,
         registered,
         attended,
+        // Unchanged from before: only counts real charges recorded at
+        // booking time (casual/double/Stripe), same as every other number
+        // on this tab — pass-funded visits were never in this figure and
+        // still aren't. `attendees` below is the new, separately-labeled
+        // breakdown that does attribute an estimated value to those too.
         revenue: classRegs.reduce((s, r) => s + (r.amount_paid_cents ?? 0), 0),
+        attendees,
       };
     });
     setClasses(classRows);
@@ -505,21 +568,60 @@ export default function ReportsPage() {
                   >
                     {sortedItems.map(c => {
                       const pct = c.capacity > 0 ? Math.min(100, (c.registered / c.capacity) * 100) : 0;
+                      const isOpen = openClassId === c.id;
+                      const estimatedTotal = c.attendees.reduce((s, a) => s + a.amount, 0);
                       return (
-                        <div key={c.id} className="px-5 py-3.5 flex items-center justify-between gap-3 hover:bg-gray-50/50 transition-colors">
-                          <div className="min-w-0">
-                            <p className="font-medium text-sm font-body truncate">{c.title}</p>
-                            <p className="text-xs text-gray-400 font-body">
-                              {new Date(c.class_date + "T00:00:00").toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short" })}
-                            </p>
-                            <div className="mt-1.5 flex items-center gap-2">
-                              <div className="w-16 h-1.5 rounded-full bg-gray-100 overflow-hidden shrink-0">
-                                <div className="h-full bg-[#2041d8] rounded-full" style={{ width: `${pct}%` }} />
+                        <div key={c.id}>
+                          <button
+                            onClick={() => setOpenClassId(isOpen ? null : c.id)}
+                            className="w-full appearance-none border-0 bg-transparent px-5 py-3.5 flex items-center justify-between gap-3 hover:bg-gray-50/50 transition-colors text-left"
+                          >
+                            <div className="min-w-0">
+                              <p className="font-medium text-sm font-body truncate">{c.title}</p>
+                              <p className="text-xs text-gray-400 font-body">
+                                {new Date(c.class_date + "T00:00:00").toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short" })}
+                              </p>
+                              <div className="mt-1.5 flex items-center gap-2">
+                                <div className="w-16 h-1.5 rounded-full bg-gray-100 overflow-hidden shrink-0">
+                                  <div className="h-full bg-[#2041d8] rounded-full" style={{ width: `${pct}%` }} />
+                                </div>
+                                <span className="text-xs text-gray-400 font-body whitespace-nowrap">{c.registered}/{c.capacity} booked</span>
                               </div>
-                              <span className="text-xs text-gray-400 font-body whitespace-nowrap">{c.registered}/{c.capacity} booked</span>
                             </div>
-                          </div>
-                          <p className="font-heading text-sm shrink-0">{formatPrice(c.revenue)}</p>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <p className="font-heading text-sm">{formatPrice(c.revenue)}</p>
+                              <ChevronRight className={`w-3.5 h-3.5 text-gray-400 transition-transform ${isOpen ? "rotate-90" : ""}`} strokeWidth={2} />
+                            </div>
+                          </button>
+
+                          {isOpen && (
+                            <div className="bg-gray-50/70 px-5 pb-4 pt-1">
+                              {c.attendees.length === 0 ? (
+                                <p className="font-body text-xs text-gray-400 py-3">No bookings for this class.</p>
+                              ) : (
+                                <div className="flex flex-col gap-1">
+                                  {c.attendees.map((a, i) => (
+                                    <div key={a.student_id + i} className="flex items-center justify-between gap-3 py-1.5">
+                                      <p className="font-body text-xs truncate">
+                                        {a.name}{a.guestCount > 0 ? ` +${a.guestCount} guest` : ""}
+                                      </p>
+                                      <div className="flex items-center gap-3 shrink-0">
+                                        <span className={`font-body text-[11px] px-2.5 py-0.5 rounded-full whitespace-nowrap ${methodBadgeClass(a.method)}`}>{a.method}</span>
+                                        <span className="font-body text-xs font-semibold w-16 text-right">{formatPrice(a.amount)}</span>
+                                      </div>
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+                              <div className="flex items-center justify-between gap-3 mt-2 pt-2 border-t border-gray-200">
+                                <p className="font-body text-xs font-semibold">Est. class revenue (incl. pass visits)</p>
+                                <p className="font-heading text-sm">{formatPrice(estimatedTotal)}</p>
+                              </div>
+                              <p className="font-body text-[11px] text-gray-400 mt-1.5 leading-relaxed">
+                                Pass visits attribute the pack's price divided across its classes, not a new charge — this can differ from the booking-revenue total above.
+                              </p>
+                            </div>
+                          )}
                         </div>
                       );
                     })}
