@@ -156,6 +156,14 @@ Majo cancelled a few classes after Christmas, then changed her mind and wanted t
 
 This only reverses the cancellation flag. Cancelling a class (`/api/instructor/cancel-class`) already cancels every affected registration and refunds the pass credit used — that part genuinely can't be undone from here: a member who wants back in has to book again, since their credit has already been returned to them. The confirm dialog on Reopen says so explicitly, so it isn't mistaken for "put everyone back the way they were."
 
+## Reports > Attendance rows open straight into marking attendance (5 Dec)
+
+Majo's actual workflow: scan Reports > Attendance for a class showing "12 booked, 0 attended" (the teacher forgot to tick the roll), then go fix it. Before this, that meant leaving Reports, finding that date on the Dashboard's Classes tab, and opening Attendance there — slow when correcting several classes across a month.
+
+Each row on Reports > Attendance is now clickable, navigating to `/instructor?tab=attendance&classId=<id>`. The Dashboard reads `classId` off the URL once its own `classes` list has loaded, finds the matching class, and calls the same `loadStudents()` the Classes tab's own "Attendance" button already uses — landing directly on that class's roll instead of the "pick a class" placeholder. Guarded by a `useRef` so it only auto-opens once per page load (doesn't refire if `classes` reloads later, e.g. after marking attendance).
+
+Built specifically for BYLA's reported workflow — not yet ported to `main`/`demo`/Manea. It's a generically useful navigation shortcut (nothing BYLA-specific in the mechanism), so it's a reasonable one to port elsewhere next time Reports is touched on another client.
+
 ## Automatic reminders feature
 
 Built first on THE A.M (`main`): booking reminders (email + push, ~12h before a confirmed class, to registered students only) and win-back emails (members inactive 3+ weeks), both behind a Supabase `pg_cron` schedule hitting `/api/reminders/booking` and `/api/reminders/winback`, both gated by a `CRON_SECRET` header check, and a `reminder_settings` singleton row toggleable per-type from Reports > Settings (admin-only, so needs the `is_admin` column above first). Not yet on BYLA or Manea — planned next. When porting:
