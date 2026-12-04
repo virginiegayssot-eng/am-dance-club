@@ -689,6 +689,11 @@ export default function ReportsPage() {
                     {sortedItems.map(c => {
                       const isOpen = openClassId === c.id;
                       const total = c.attendees.reduce((s, a) => s + a.amount, 0);
+                      // A booking with a guest is one row in c.attendees but
+                      // two people in the room — count heads, not rows, or
+                      // a class a member brought a guest to always reads as
+                      // one short of who actually showed up.
+                      const headcount = c.attendees.reduce((s, a) => s + 1 + a.guestCount, 0);
                       return (
                         <div key={c.id}>
                           <button
@@ -698,7 +703,7 @@ export default function ReportsPage() {
                             <div className="min-w-0">
                               <p className="font-medium text-sm font-body truncate">{c.title}</p>
                               <p className="text-xs text-gray-400 font-body">
-                                {new Date(c.class_date + "T00:00:00").toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short" })} · {c.attendees.length} {c.attendees.length === 1 ? "booking" : "bookings"}
+                                {new Date(c.class_date + "T00:00:00").toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short" })} · {headcount} {headcount === 1 ? "attendee" : "attendees"}
                               </p>
                             </div>
                             <ChevronRight className={`w-3.5 h-3.5 text-gray-400 transition-transform shrink-0 ${isOpen ? "rotate-90" : ""}`} strokeWidth={2} />
