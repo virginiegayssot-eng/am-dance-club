@@ -150,6 +150,12 @@ New tab on Reports, separate from Revenue: for any past class (or today's, once 
 - **Bug fixed the same day it shipped**: the tab reused the Attendance tab's "classes strictly before today" filter, which hides a class dated today until midnight — on THE A.M this hid the entire month of December, since today was that month's first class. Class Breakdown now uses its own "up to and including today" filter so a class shows as soon as it's happened; Attendance's own filter is untouched.
 - The Reports tab bar here had no `overflow-x-auto` wrapper at all (see "Wide flex rows on mobile" above) — harmless with 3 short tab labels, but risked overflowing on mobile once the longer "Class Breakdown" label was added. Fixed the wrapper while adding the tab.
 
+## Reopen a cancelled class (5 Dec)
+
+Majo cancelled a few classes after Christmas, then changed her mind and wanted them bookable again — the only way back before this was asking for a direct database change. A cancelled class in the Dashboard's Past list now gets a "Reopen" button, shown only while its date is still in the future, calling a new instructor-only `/api/instructor/reopen-class` route that flips `classes.is_cancelled` back to `false`.
+
+This only reverses the cancellation flag. Cancelling a class (`/api/instructor/cancel-class`) already cancels every affected registration and refunds the pass credit used — that part genuinely can't be undone from here: a member who wants back in has to book again, since their credit has already been returned to them. The confirm dialog on Reopen says so explicitly, so it isn't mistaken for "put everyone back the way they were."
+
 ## Automatic reminders feature
 
 Built first on THE A.M (`main`): booking reminders (email + push, ~12h before a confirmed class, to registered students only) and win-back emails (members inactive 3+ weeks), both behind a Supabase `pg_cron` schedule hitting `/api/reminders/booking` and `/api/reminders/winback`, both gated by a `CRON_SECRET` header check, and a `reminder_settings` singleton row toggleable per-type from Reports > Settings (admin-only, so needs the `is_admin` column above first). Not yet on BYLA or Manea — planned next. When porting:
