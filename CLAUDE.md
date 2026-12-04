@@ -418,6 +418,7 @@ State as of 29 Aug. Cross-reference the detailed sections above for how each pie
 - [x] Extend Pass capability on the Member Profile page — ported 3 Dec, see "Extend Pass" under "Member Profile page" above. No migration needed (reuses the existing `passes.expires_at` column), so this one works immediately once deployed — no outstanding DB step.
 - [x] Members list search — ported 3 Dec, see "Members list search" above. No migration needed, works immediately once deployed.
 - [x] Reports > Class Breakdown tab — ported 4 Dec, see "Reports > Class Breakdown tab" above. Uses BYLA's real pass prices (Casual $26, 5-Class Pack $24/class, 10-Class Pack $22/class, no Double Pass). No migration needed.
+- [ ] **`supabase/add-walkin-capacity-fix.sql` still needs to be run against BYLA's real Supabase project** — found 4 Dec from a screenshot showing the Dashboard's class list card "7/30 booked" undercounting a class's 2 walk-ins (registrations alone = 7, real headcount = 9). Confirmed via live Supabase access that THE A.M's and Manea's real projects already have the fixed view; BYLA's is the one still missing it (no live Supabase access to BYLA's project this session — different org). Safe to run anytime, no data migration.
 
 ### Manea
 - [x] `is_admin` tier — migration run, Manea (the owner) is admin.
