@@ -162,7 +162,7 @@ Majo's actual workflow: scan Reports > Attendance for a class showing "12 booked
 
 Each row on Reports > Attendance is now clickable, navigating to `/instructor?tab=attendance&classId=<id>`. The Dashboard reads `classId` off the URL once its own `classes` list has loaded, finds the matching class, and calls the same `loadStudents()` the Classes tab's own "Attendance" button already uses — landing directly on that class's roll instead of the "pick a class" placeholder. Guarded by a `useRef` so it only auto-opens once per page load (doesn't refire if `classes` reloads later, e.g. after marking attendance).
 
-Built specifically for BYLA's reported workflow — not yet ported to `main`/`demo`/Manea. It's a generically useful navigation shortcut (nothing BYLA-specific in the mechanism), so it's a reasonable one to port elsewhere next time Reports is touched on another client.
+Built for BYLA's reported workflow first, then ported to `main`, `demo`, and Manea the same session — nothing BYLA-specific in the mechanism.
 
 ## Automatic reminders feature
 
