@@ -211,6 +211,23 @@ export default function InstructorPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Jumped here from Reports > Attendance with a specific class in mind
+  // (e.g. "12 booked, 0 attended — the teacher forgot to mark it") — load
+  // that class's roll directly instead of landing on the generic "pick a
+  // class" placeholder and making her find it again from Classes.
+  const autoOpenedClassId = useRef(false);
+  useEffect(() => {
+    if (autoOpenedClassId.current) return;
+    const classId = searchParams.get("classId");
+    if (!classId || classes.length === 0) return;
+    const cls = classes.find(c => c.id === classId);
+    if (cls) {
+      autoOpenedClassId.current = true;
+      loadStudents(cls);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [classes]);
+
   async function loadData() {
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) { router.push("/auth/login"); return; }
