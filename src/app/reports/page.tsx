@@ -32,6 +32,12 @@ function MonthGroup({ label, subtitle, defaultOpen, children }: { label: string;
   );
 }
 
+function methodBadgeClass(method: string) {
+  if (method === "Comp") return "bg-green-100 text-green-700";
+  if (method === "Casual" || method === "Double Pass") return "bg-gray-100 text-gray-700";
+  return "bg-[#221f1c]/10 text-[#221f1c]";
+}
+
 type StudentReport = {
   id: string;
   full_name: string | null;
@@ -46,6 +52,14 @@ type StudentReport = {
   last_class: string | null;
 };
 
+type ClassAttendee = {
+  student_id: string;
+  name: string;
+  method: string;
+  amount: number;
+  guestCount: number;
+};
+
 type ClassReport = {
   id: string;
   title: string;
@@ -54,6 +68,7 @@ type ClassReport = {
   registered: number;
   attended: number;
   revenue: number;
+  attendees: ClassAttendee[];
 };
 
 type RevenueRow = {
@@ -67,13 +82,14 @@ export default function ReportsPage() {
   const router = useRouter();
   const supabase = createClient();
 
-  const [activeTab, setActiveTab] = useState<"revenue" | "attendance" | "students">("revenue");
+  const [activeTab, setActiveTab] = useState<"revenue" | "attendance" | "classBreakdown" | "students">("revenue");
   const [students, setStudents] = useState<StudentReport[]>([]);
   const [classes, setClasses] = useState<ClassReport[]>([]);
   const [revenue, setRevenue] = useState<RevenueRow[]>([]);
   const [passesSold, setPassesSold] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [period, setPeriod] = useState<"3m" | "6m" | "12m">("3m");
+  const [openClassId, setOpenClassId] = useState<string | null>(null);
 
   useEffect(() => {
     checkAuth();
@@ -96,10 +112,12 @@ export default function ReportsPage() {
     const { data: profiles } = await supabase
       .from("profiles").select("*").eq("role", "student").order("full_name");
 
-    // Registrations
+    // Registrations — also pulls each registration's pass (when
+    // payment_type is "pass") so Class Breakdown can attribute a dollar
+    // amount to pass-funded visits, not just casual/Stripe ones.
     const { data: regs } = await supabase
       .from("registrations")
-      .select("*, classes(class_date, title)")
+      .select("*, classes(class_date, title), passes(amount_paid_cents, classes_total, pass_types(name, price_cents, classes_included, max_guests))")
       .eq("status", "confirmed");
 
     // Attendance
@@ -150,6 +168,38 @@ export default function ReportsPage() {
     });
     setStudents(studentRows);
 
+    const profileById = new Map((profiles ?? []).map(p => [p.id, p]));
+
+    // A pass-funded registration never has its own amount_paid_cents (the
+    // member already paid when they bought the pack, not at booking time),
+    // so there's no real per-visit charge to point to. We attribute an
+    // estimated value instead: the pass's own amount_paid_cents (falling
+    // back to its pass_type's catalog price, same fallback the Member
+    // Profile page's lifetime-value stat already uses) divided evenly
+    // across the pass's classes_total. A $0 complimentary pass correctly
+    // attributes $0. This is only ever used on the separate Class
+    // Breakdown tab — never folded into the real revenue figures below.
+    function attributeRegistration(r: any): { method: string; amount: number } {
+      if (r.payment_type === "casual") return { method: "Casual", amount: r.amount_paid_cents ?? 0 };
+      if (r.payment_type === "double") return { method: "Double Pass", amount: r.amount_paid_cents ?? 0 };
+      if (r.payment_type === "complimentary") return { method: "Comp", amount: 0 };
+      if (r.payment_type === "pass") {
+        const p = r.passes;
+        if (!p) return { method: "Pass", amount: 0 };
+        const totalPaid = p.amount_paid_cents ?? p.pass_types?.price_cents ?? 0;
+        const classesTotal = p.classes_total || p.pass_types?.classes_included || 1;
+        const label = totalPaid === 0 ? "Comp" : (p.pass_types?.name ?? "Pass");
+        // A guest riding on the same pass consumes extra credits beyond
+        // the pack's own free allowance (max_guests) — same formula the
+        // booking route uses to decide how many classes_remaining to
+        // deduct — so the attributed amount scales with that too.
+        const maxGuests = p.pass_types?.max_guests ?? 0;
+        const creditsUsed = 1 + Math.max(0, (r.guest_count ?? 0) - maxGuests);
+        return { method: label, amount: Math.round((totalPaid / classesTotal) * creditsUsed) };
+      }
+      return { method: r.payment_type ?? "—", amount: r.amount_paid_cents ?? 0 };
+    }
+
     // Build class reports
     // Headcount includes +guest bookings (a confirmed registration can cover
     // 2 people), matching the same formula the instructor Dashboard already
@@ -164,6 +214,17 @@ export default function ReportsPage() {
         const reg = classRegs.find(r => r.student_id === a.student_id);
         return s + 1 + (reg?.guest_count ?? 0);
       }, 0);
+      const attendees: ClassAttendee[] = classRegs.map(r => {
+        const { method, amount } = attributeRegistration(r);
+        const student = profileById.get(r.student_id);
+        return {
+          student_id: r.student_id,
+          name: student?.full_name ?? student?.email ?? "—",
+          method,
+          amount,
+          guestCount: r.guest_count ?? 0,
+        };
+      });
       return {
         id: c.id,
         title: c.title,
@@ -172,6 +233,7 @@ export default function ReportsPage() {
         registered,
         attended,
         revenue: classRegs.reduce((s, r) => s + (r.amount_paid_cents ?? 0), 0),
+        attendees,
       };
     });
     setClasses(classRows);
@@ -284,10 +346,20 @@ export default function ReportsPage() {
   // revenue report.
   const classesInPeriod = classes.filter(c => new Date(c.class_date) >= periodStart && c.class_date < todayLocal());
   const classesByMonth = groupByMonth(classesInPeriod, c => c.class_date);
+  // Unlike pastClasses above (strictly before today, used by Attendance —
+  // there's nothing to mark yet for a class still hours away), Class
+  // Breakdown should include today's class as soon as it's happened: with
+  // date-only strings, "< today" hides a class dated today until midnight,
+  // so a class that already ran this morning silently vanishes from this
+  // tab (and from its whole month, if it's the first class of a new one)
+  // until tomorrow. "<= today" shows it right away.
+  const classBreakdownClasses = classes.filter(c => c.class_date <= todayLocal());
+  const classBreakdownByMonth = groupByMonth(classBreakdownClasses, c => c.class_date);
 
   const tabs = [
     { key: "revenue", label: "Revenue" },
     { key: "attendance", label: "Attendance" },
+    { key: "classBreakdown", label: "Class Breakdown" },
     { key: "students", label: "Members" },
   ] as const;
 
@@ -325,20 +397,22 @@ export default function ReportsPage() {
         </div>
 
         {/* Tabs */}
-        <div className="flex gap-1 mb-8 border-b border-gray-200">
-          {tabs.map(tab => (
-            <button
-              key={tab.key}
-              onClick={() => setActiveTab(tab.key)}
-              className={`font-body text-sm px-4 py-2.5 -mb-px border-b-2 transition-colors ${
-                activeTab === tab.key
-                  ? "border-[#221f1c] text-[#221f1c]"
-                  : "border-transparent text-gray-500 hover:text-black"
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
+        <div className="overflow-x-auto mb-8 border-b border-gray-200">
+          <div className="flex gap-1 w-max">
+            {tabs.map(tab => (
+              <button
+                key={tab.key}
+                onClick={() => setActiveTab(tab.key)}
+                className={`font-body text-sm px-4 py-2.5 -mb-px border-b-2 transition-colors whitespace-nowrap ${
+                  activeTab === tab.key
+                    ? "border-[#221f1c] text-[#221f1c]"
+                    : "border-transparent text-gray-500 hover:text-black"
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
         </div>
 
         {/* REVENUE TAB */}
@@ -561,6 +635,82 @@ export default function ReportsPage() {
               </table>
               </div>
             </div>
+          </div>
+        )}
+
+        {/* CLASS BREAKDOWN TAB — who attended each class and how they paid.
+            Deliberately separate from the Revenue tab: those numbers are
+            real charges only (casual/double/Stripe) and must never move;
+            this tab's per-person amount includes an estimate for
+            pass-funded visits (the pack's price divided across its
+            classes_total), which is a different, non-authoritative number
+            that doesn't belong next to — or counted into — real revenue. */}
+        {activeTab === "classBreakdown" && (
+          <div>
+            {classBreakdownByMonth.length === 0 ? (
+              <div className="card p-10 text-center">
+                <p className="font-body text-sm text-gray-400">No classes yet.</p>
+              </div>
+            ) : (
+              classBreakdownByMonth.map((group, i) => {
+                const sortedItems = group.items.slice().sort((a, b) => b.class_date.localeCompare(a.class_date));
+                return (
+                  <MonthGroup
+                    key={group.key}
+                    label={group.label}
+                    subtitle={`${group.items.length} ${group.items.length === 1 ? "class" : "classes"}`}
+                    defaultOpen={i === 0}
+                  >
+                    {sortedItems.map(c => {
+                      const isOpen = openClassId === c.id;
+                      const total = c.attendees.reduce((s, a) => s + a.amount, 0);
+                      return (
+                        <div key={c.id}>
+                          <button
+                            onClick={() => setOpenClassId(isOpen ? null : c.id)}
+                            className="w-full appearance-none border-0 bg-transparent px-5 py-3.5 flex items-center justify-between gap-3 hover:bg-gray-50/50 transition-colors text-left"
+                          >
+                            <div className="min-w-0">
+                              <p className="font-medium text-sm font-body truncate">{c.title}</p>
+                              <p className="text-xs text-gray-400 font-body">
+                                {new Date(c.class_date + "T00:00:00").toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short" })} · {c.attendees.length} {c.attendees.length === 1 ? "booking" : "bookings"}
+                              </p>
+                            </div>
+                            <ChevronRight className={`w-3.5 h-3.5 text-gray-400 transition-transform shrink-0 ${isOpen ? "rotate-90" : ""}`} strokeWidth={2} />
+                          </button>
+
+                          {isOpen && (
+                            <div className="bg-gray-50/70 px-5 pb-4 pt-1">
+                              {c.attendees.length === 0 ? (
+                                <p className="font-body text-xs text-gray-400 py-3">No bookings for this class.</p>
+                              ) : (
+                                <div className="flex flex-col gap-1">
+                                  {c.attendees.map((a, i) => (
+                                    <div key={a.student_id + i} className="flex items-center justify-between gap-3 py-1.5">
+                                      <p className="font-body text-xs truncate">
+                                        {a.name}{a.guestCount > 0 ? ` +${a.guestCount} guest` : ""}
+                                      </p>
+                                      <div className="flex items-center gap-3 shrink-0">
+                                        <span className={`font-body text-[11px] px-2.5 py-0.5 rounded-full whitespace-nowrap ${methodBadgeClass(a.method)}`}>{a.method}</span>
+                                        <span className="font-body text-xs font-semibold w-16 text-right">{formatPrice(a.amount)}</span>
+                                      </div>
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+                              <div className="flex items-center justify-between gap-3 mt-2 pt-2 border-t border-gray-200">
+                                <p className="font-body text-xs font-semibold">Total</p>
+                                <p className="font-heading text-sm">{formatPrice(total)}</p>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </MonthGroup>
+                );
+              })
+            )}
           </div>
         )}
 

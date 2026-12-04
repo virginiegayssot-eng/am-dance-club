@@ -622,6 +622,23 @@ export default function InstructorPage() {
     });
   }
 
+  function reopenClass(cls: ClassWithCount) {
+    setConfirmDialog({
+      message: `Reopen "${cls.title}"? It'll show up as bookable again on the Classes page. Members who were cancelled and refunded when you cancelled it won't be automatically rebooked — they'll need to book again if they still want to come.`,
+      confirmLabel: "Reopen Class",
+      action: async () => {
+        const res = await fetch("/api/instructor/reopen-class", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ classId: cls.id }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) { setActionError(data.error ?? "Failed to reopen class"); return; }
+        loadData();
+      },
+    });
+  }
+
   function deleteClass(cls: ClassWithCount) {
     const warning = cls.registered_count > 0
       ? `"${cls.title}" has ${cls.registered_count} member${cls.registered_count !== 1 ? "s" : ""} registered. Deleting it will permanently remove those registrations and any attendance records for this class. This cannot be undone. Delete anyway?`
@@ -1304,7 +1321,7 @@ export default function InstructorPage() {
                   <>
                     <h3 className="font-heading text-sm uppercase tracking-widest text-gray-400 mt-8">Past</h3>
                     {pastClasses.slice(0, 5).map((cls) => (
-                      <ClassRow key={cls.id} cls={cls} onAttendance={() => loadStudents(cls)} onCancel={() => cancelClass(cls)} onDelete={() => deleteClass(cls)} onEdit={() => openEditClass(cls)} past />
+                      <ClassRow key={cls.id} cls={cls} onAttendance={() => loadStudents(cls)} onCancel={() => cancelClass(cls)} onDelete={() => deleteClass(cls)} onEdit={() => openEditClass(cls)} onReopen={cls.is_cancelled && cls.class_date >= today ? () => reopenClass(cls) : undefined} past />
                     ))}
                   </>
                 )}
@@ -2946,13 +2963,14 @@ export default function InstructorPage() {
   );
 }
 
-function ClassRow({ cls, onAttendance, onCancel, onDelete, onBookForMember, onEdit, past, isToday }: {
+function ClassRow({ cls, onAttendance, onCancel, onDelete, onBookForMember, onEdit, onReopen, past, isToday }: {
   cls: ClassWithCount;
   onAttendance: () => void;
   onCancel: () => void;
   onDelete: () => void;
   onBookForMember?: () => void;
   onEdit: () => void;
+  onReopen?: () => void;
   past?: boolean;
   isToday?: boolean;
 }) {
@@ -3001,6 +3019,11 @@ function ClassRow({ cls, onAttendance, onCancel, onDelete, onBookForMember, onEd
           {!cls.is_cancelled && !past && (
             <button onClick={onCancel} className="font-body text-xs text-red-400 hover:text-red-600 underline">
               Cancel
+            </button>
+          )}
+          {cls.is_cancelled && onReopen && (
+            <button onClick={onReopen} className="font-body text-xs text-green-600 hover:text-green-700 underline">
+              Reopen
             </button>
           )}
           <button onClick={onDelete} className="font-body text-xs text-red-400 hover:text-red-600 underline">
