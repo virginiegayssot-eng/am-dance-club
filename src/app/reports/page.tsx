@@ -117,7 +117,7 @@ export default function ReportsPage() {
     // amount to pass-funded visits, not just casual/double/Stripe ones.
     const { data: regs } = await supabase
       .from("registrations")
-      .select("*, classes(class_date, title), passes(amount_paid_cents, classes_total, pass_types(name, price_cents, classes_included))")
+      .select("*, classes(class_date, title), passes(amount_paid_cents, classes_total, pass_types(name, price_cents, classes_included, max_guests))")
       .eq("status", "confirmed");
 
     // Attendance
@@ -191,7 +191,15 @@ export default function ReportsPage() {
         // than its full catalog name (the birthday pass_type's name is a
         // long emoji string, not a compact badge label) — same $0 either way.
         const label = totalPaid === 0 ? "Comp" : (p.pass_types?.name ?? "Pass");
-        return { method: label, amount: Math.round(totalPaid / classesTotal) };
+        // A guest riding on the same pass consumes extra credits beyond the
+        // pack's own free allowance (max_guests) — same formula the booking
+        // route uses to decide how many classes_remaining to deduct. The
+        // attributed amount needs to scale with that, or a booking with a
+        // guest silently attributes the same single-visit value as one
+        // with nobody else, undercounting the class's total.
+        const maxGuests = p.pass_types?.max_guests ?? 0;
+        const creditsUsed = 1 + Math.max(0, (r.guest_count ?? 0) - maxGuests);
+        return { method: label, amount: Math.round((totalPaid / classesTotal) * creditsUsed) };
       }
       return { method: r.payment_type ?? "—", amount: r.amount_paid_cents ?? 0 };
     }
