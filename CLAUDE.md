@@ -374,6 +374,12 @@ Built for BYLA first (Majo cancelled a few classes after Christmas, then changed
 
 This only reverses the cancellation flag. Cancelling a class (`/api/instructor/cancel-class`) already cancels every affected registration and refunds the pass credit used — that part genuinely can't be undone from here: a member who wants back in has to book again, since their credit has already been returned to them. The confirm dialog on Reopen says so explicitly. Not yet ported to THE A.M (`main`) or Manea — do when next touching either.
 
+## Reports > Attendance deep link (5 Dec)
+
+Majo's actual workflow on BYLA: scan Reports > Attendance for a class showing "12 booked, 0 attended" (the teacher forgot to tick the roll), then go fix it. Before this, that meant leaving Reports, finding that date on the Dashboard's Classes tab, and opening Attendance there — slow when correcting several classes across a month.
+
+Each row on Reports > Attendance is now clickable, navigating to `/instructor?tab=attendance&classId=<id>`. The Dashboard reads `classId` off the URL once its own `classes` list has loaded, finds the matching class, and calls the same `loadStudents()` the Classes tab's own "Attendance" button already uses — landing directly on that class's roll instead of the "pick a class" placeholder. Guarded by a `useRef` so it only auto-opens once per page load (doesn't refire if `classes` reloads later, e.g. after marking attendance). Built for BYLA first, then ported to `main`, `demo`, and Manea the same session — purely a navigation shortcut, nothing client-specific in it.
+
 ## Member Profile page (30 Oct)
 
 Clicking a member on the instructor Dashboard's Members tab now opens a dedicated page (`/instructor/members/[id]`) instead of a pop-up card — built after the user compared China's current-pass view ("she used one of her pass, the intro pass, doesn't make any sense") to a mock-up and asked for something richer. Replaces `MemberDetailModal.tsx` (deleted, no longer referenced anywhere once ported).
