@@ -362,7 +362,15 @@ export default function ReportsPage() {
   // revenue report.
   const classesInPeriod = classes.filter(c => new Date(c.class_date) >= periodStart && c.class_date < todayLocal());
   const classesByMonth = groupByMonth(classesInPeriod, c => c.class_date);
-  const classBreakdownByMonth = groupByMonth(pastClasses, c => c.class_date);
+  // Unlike pastClasses above (strictly before today, used by Attendance —
+  // there's nothing to mark yet for a class still hours away), Class
+  // Breakdown should include today's class as soon as it's happened: with
+  // date-only strings, "< today" hides a class dated today until midnight,
+  // so a class that already ran this morning silently vanishes from this
+  // tab (and from its whole month, if it's the first class of a new one)
+  // until tomorrow. "<= today" shows it right away.
+  const classBreakdownClasses = classes.filter(c => c.class_date <= todayLocal());
+  const classBreakdownByMonth = groupByMonth(classBreakdownClasses, c => c.class_date);
 
   const tabs = [
     { key: "revenue", label: "Revenue" },
