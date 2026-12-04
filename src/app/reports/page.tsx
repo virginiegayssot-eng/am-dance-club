@@ -617,9 +617,6 @@ export default function ReportsPage() {
                                 <p className="font-body text-xs font-semibold">Est. class revenue (incl. pass visits)</p>
                                 <p className="font-heading text-sm">{formatPrice(estimatedTotal)}</p>
                               </div>
-                              <p className="font-body text-[11px] text-gray-400 mt-1.5 leading-relaxed">
-                                Pass visits attribute the pack's price divided across its classes, not a new charge — this can differ from the booking-revenue total above.
-                              </p>
                             </div>
                           )}
                         </div>
